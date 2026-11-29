@@ -68,12 +68,19 @@ class Intake:
     trust: str = UNTRUSTED
     visible_text: str = ""  # text a human would see; safe to reason over
     hidden_text: str = ""  # text a human would not see; never used as instruction
+    model_text: str = ""  # the only string a model may be sent (set by the screen)
+    taint_id: str = ""  # the Taint record this intake registered
     findings: list[Finding] = field(default_factory=list)
     meta: dict[str, Any] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
 
     def add(self, finding: Finding) -> None:
         self.findings.append(finding)
+
+    @property
+    def tainted(self) -> bool:
+        """True until an operator explicitly promotes this input to an instruction."""
+        return self.trust == UNTRUSTED
 
     @property
     def max_severity(self) -> str:

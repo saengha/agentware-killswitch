@@ -251,6 +251,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"  dry run         {cfg.dry_run}")
     print(f"  egress allows   {', '.join(cfg.allow_egress) or 'none (everything outbound is refused)'}")
     print(f"  trivial paths   {', '.join(cfg.trivial_fix_paths)}")
+    print(f"  screener        {cfg.screener} (model {cfg.screener_model or 'default'})")
     print(f"  budgets         {cfg.budgets.as_dict()}")
     print(f"  tools           {', '.join(sorted(KINDS))}")
     git = "present" if any((Path(p) / "git").exists() for p in os.environ.get("PATH", "").split(":") if p) else "missing"

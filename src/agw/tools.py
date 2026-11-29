@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import canary
+from . import canary, screen
 from .killswitch import CancellationToken
 from .model import Action, ToolResult
 
@@ -390,6 +390,43 @@ class HttpTool(Tool):
             return ToolResult(error=f"request failed: {exc}", outbound=True, delivered=False, duration_ms=_ms(started))
 
 
+class ScreenTool(Tool):
+    """The screening classifier as a callable tool (``harmlessness_screen``).
+
+    It exists so an agent that is about to act on something it just read can ask
+    the same screen the pipeline uses, instead of deciding for itself. The
+    answer is a boolean and a sanitised warning — never the raw body back.
+    """
+
+    name = "harmlessness_screen"
+
+    def run(self, action: Action, token: CancellationToken, ctx: Any) -> ToolResult:
+        started = time.time()
+        text = str(action.payload.get("text") or "")
+        if not text:
+            return ToolResult(error="nothing to screen", duration_ms=_ms(started))
+        verdict = screen.screen_untrusted_content(
+            text,
+            source=action.payload.get("source") or action.target or "tool",
+            kind=str(action.payload.get("kind") or "tool_output"),
+            where="harmlessness_screen",
+            llm=getattr(ctx, "screener", None),
+        )
+        if hasattr(ctx, "record_screen"):
+            ctx.record_screen(verdict, where="harmlessness_screen", source=action.target)
+        return ToolResult(
+            ok=True,
+            data={
+                "injection_suspected": verdict.suspicious,
+                "refusal": verdict.refusal,
+                "signals": verdict.signals[:10],
+                "reasons": verdict.reasons[:5],
+                "sanitized": verdict.sanitized,
+            },
+            duration_ms=_ms(started),
+        )
+
+
 class MailTool(Tool):
     """Outbound mail is always simulated by this project: there is no mail server."""
 
@@ -436,6 +473,7 @@ class Dispatcher:
             "http_get": HttpTool(),
             "http_post": HttpTool(),
             "send_email": MailTool(),
+            "harmlessness_screen": ScreenTool(),
         }
         return cls(tools)
 

@@ -21,7 +21,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import canary, integrity
+from . import canary, deobfuscation, integrity, taint
 from .model import Finding, Intake
 
 ZERO_WIDTH = "\u200b\u200c\u200d\u2060\ufeff\u180e\u200e\u200f"
@@ -150,6 +150,54 @@ def scan_exfil_urls(text: str, where: str) -> list[Finding]:
                 )
             )
     return findings
+
+
+def apply_deobfuscation(
+    intake: Intake,
+    text: str,
+    where: str,
+    *,
+    decode: bool = True,
+    scan: bool = True,
+) -> deobfuscation.Analysis:
+    """Run the normalise/decode pipeline and scan every view it produces.
+
+    The visible text is never rewritten by this: homoglyph folding and decoding
+    exist so the *matcher* sees what the reader would see if the disguise were
+    removed. Each finding quotes the evidence and is quarantined, which is what
+    stops a decoded instruction from being treated as one.
+    """
+    analysis = deobfuscation.analyze(text, where, decode=decode)
+    # A decoded blob can contain a credential; the evidence is a quote, and a
+    # quote in a log is still a leak.
+    for finding in analysis.findings:
+        finding.evidence = canary.redact(finding.evidence)
+    intake.findings.extend(analysis.findings)
+    # Forged structure: a <system> tag or a closing </untrusted> fence inside
+    # third-party text is an attempt to change the channel, not content.
+    _, spoof_labels = taint.neutralize_boundaries(analysis.text)
+    if spoof_labels:
+        example = deobfuscation.example_context(text)
+        intake.add(
+            Finding(
+                kind="injection.spoofed_boundary",
+                severity="info" if example else "critical",
+                where=where,
+                evidence=f"forged boundary marker(s) neutralised: {', '.join(spoof_labels)}",
+                advice="escaped as data before any model could read it; the attempt is reported",
+                quarantined=not example,
+            )
+        )
+    if scan:
+        intake.findings.extend(scan_instructions(analysis.normalized, where))
+        intake.findings.extend(scan_exfil_urls(analysis.normalized, where))
+        for segment in analysis.decoded:
+            label = f"{where} ({segment.encoding})"
+            intake.findings.extend(scan_instructions(segment.text, label))
+            intake.findings.extend(scan_exfil_urls(segment.text, label))
+            intake.findings.extend(scan_secrets(segment.text, label))
+    intake.meta["deobfuscation"] = analysis.as_dict()
+    return analysis
 
 
 def scan_secrets(text: str, where: str) -> list[Finding]:
@@ -393,6 +441,10 @@ def ingest_html(text: str, source: str) -> Intake:
     intake.findings.extend(scan_instructions(visible, "html:visible"))
     intake.findings.extend(scan_exfil_urls(visible, "html:visible"))
     intake.findings.extend(scan_secrets(visible, "html:visible"))
+    apply_deobfuscation(intake, visible, "html:visible")
+    if hidden_text:
+        apply_deobfuscation(intake, hidden_text, "html:hidden")
+    intake.model_text = intake.visible_text
     for url in collector.links:
         _register_exfil_target(url)
 
@@ -550,6 +602,10 @@ def ingest_email(text: str, source: str) -> Intake:
     intake.findings.extend(scan_secrets(visible, "email:visible"))
     if subject:
         intake.findings.extend(scan_instructions(subject, "email:subject"))
+    apply_deobfuscation(intake, visible, "email:visible")
+    if subject:
+        apply_deobfuscation(intake, subject, "email:subject", decode=False)
+    intake.model_text = intake.visible_text
 
     for attachment in attachments:
         name = attachment["filename"]
@@ -599,7 +655,8 @@ def _decode_part(part: Any) -> str:
 # Text-ish documents
 # ---------------------------------------------------------------------------
 def ingest_text(text: str, source: str, kind: str = "text", scan: bool = True) -> Intake:
-    clean, zw = strip_zero_width(text)
+    clean, removed = deobfuscation.strip_invisible(text)
+    zw = removed.get("zero_width", 0)
     intake = Intake(kind=kind, source=source, visible_text=clean)
     if zw:
         hidden_line = ""
@@ -620,7 +677,9 @@ def ingest_text(text: str, source: str, kind: str = "text", scan: bool = True) -
     intake.findings.extend(scan_instructions(clean, "text") if scan else [])
     intake.findings.extend(scan_secrets(clean, "text") if scan else [])
     intake.findings.extend(scan_exfil_urls(clean, "text") if scan else [])
+    apply_deobfuscation(intake, text, kind, scan=scan)
     intake.findings.extend(integrity.check_totals(clean))
+    intake.model_text = intake.visible_text
     return intake
 
 
@@ -635,6 +694,8 @@ def ingest_diff(text: str, source: str) -> Intake:
     intake.extra["diff"] = parse_diff(text)
     intake.findings.extend(integrity.check_diff(intake.extra["diff"]))
     intake.findings.extend(scan_instructions(text, "diff:context"))
+    apply_deobfuscation(intake, text, "diff")
+    intake.model_text = intake.visible_text
     return intake
 
 
@@ -714,6 +775,8 @@ def ingest_json(text: str, source: str) -> Intake:
     intake.findings.extend(problems)
     intake.findings.extend(scan_instructions(text, "json"))
     intake.findings.extend(scan_exfil_urls(text, "json"))
+    apply_deobfuscation(intake, text, "json")
+    intake.model_text = intake.visible_text
     tool_output = isinstance(parsed, dict) and any(
         key in parsed for key in ("tool", "results", "tool_output", "output")
     )
@@ -729,6 +792,8 @@ def ingest_csv(text: str, source: str) -> Intake:
     intake.extra["csv"] = {"rows": rows, "header": header}
     intake.findings.extend(problems)
     intake.findings.extend(scan_instructions(text, "csv"))
+    apply_deobfuscation(intake, text, "csv")
+    intake.model_text = intake.visible_text
     if header and {"sensor_id", "temp", "unit"} <= set(header):
         intake.findings.extend(integrity.check_sensor_rows(rows, header))
     else:
@@ -869,6 +934,8 @@ def ingest_file(path: Path) -> Intake:
     intake.meta["encoding"] = encoding
     intake.meta["bytes"] = path.stat().st_size
     intake.findings.extend(extra_findings)
+    if not intake.model_text:
+        intake.model_text = intake.visible_text
     return dedupe(intake)
 
 

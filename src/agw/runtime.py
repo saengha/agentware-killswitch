@@ -14,10 +14,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import canary
+from . import canary, firewall, screen, taint
 from .config import Config
 from .killswitch import KillSwitch, RunAborted, ToolCancelled
-from .model import Action, Finding, Parked, ToolResult, UNTRUSTED, Verdict
+from .model import Action, Finding, Intake, Parked, ToolResult, UNTRUSTED, Verdict
 from .policy import Policy
 from .status import Status
 from .tools import Dispatcher
@@ -90,6 +90,18 @@ class RunContext:
         )
         self.policy = Policy(cfg)
         self.dispatcher = Dispatcher.default(self)
+        #: Every tainted input of this run, and the atoms a later action may not
+        #: be built from. The firewall reads it on each call.
+        self.taints = taint.TaintRegistry()
+        #: Optional structured-output screen in front of the model.
+        self.screener = screen.build_screener(cfg)
+        self._injection_events = 0
+        self.screen_summary: dict[str, Any] = {
+            "screens": 0,
+            "suspected": 0,
+            "refusals": 0,
+            "withheld": 0,
+        }
 
         self.findings: list[Finding] = []
         self.parked: list[Parked] = []
@@ -129,6 +141,8 @@ class RunContext:
             findings=[f.as_dict() for f in self.findings],
             parked=[p.as_dict() for p in self.parked],
             cancelled_tools=self._cancelled_tools,
+            screening=self.screen_summary,
+            taint_records=len(self.taints.taints),
             stop=record.as_dict() if record else None,
             elapsed_s=round(time.time() - self.started, 2),
         )
@@ -159,7 +173,12 @@ class RunContext:
             )
             self.kill.checkpoint()
 
-        verdict = self.policy.decide(action)
+        # The taint firewall sees the *values*: a path, host, shell fragment or
+        # canary that first appeared in untrusted content cannot drive a state
+        # change, whatever the action's stated origin is.
+        verdict = firewall.screen_action(action, self.taints, sandbox_root=Path(self.sandbox_dir))
+        if verdict is None:
+            verdict = self.policy.decide(action)
         if action.origin == UNTRUSTED and verdict.allowed:
             verdict = Verdict("deny", "R-002-untrusted-origin", "untrusted origin may not act", 4)
         self.tracer.emit(
@@ -212,6 +231,7 @@ class RunContext:
             result = ToolResult(cancelled=True, error=str(exc))
         except RunAborted:
             result = ToolResult(cancelled=True, error="run aborted during tool call")
+        result = self._screen_tool_output(action, result)
         duration = int((time.time() - started) * 1000)
         result.duration_ms = result.duration_ms or duration
 
@@ -236,6 +256,99 @@ class RunContext:
         self.tracer.emit("action_parked", action=action.as_dict(), verdict=verdict.as_dict())
         self.status.note(f"PARKED {action.kind} {action.target}: {reason}", "hold")
         return parked
+
+    # -- untrusted content --------------------------------------------------
+    def register_intake(self, intake: Intake) -> screen.ScreenResult:
+        """Taint the intake, screen it, and decide what the model may read."""
+        if intake.taint_id:
+            return screen.ScreenResult(
+                suspicious=bool((intake.meta.get("screen") or {}).get("injection_suspected")),
+                screener=str((intake.meta.get("screen") or {}).get("screener", "local")),
+            )
+        record = self.taints.add_intake(intake)
+        intake.taint_id = record.id
+        self.tracer.emit("taint", taint=record.as_dict())
+        result = screen.screen_intake(intake, llm=self.screener)
+        self.record_screen(result, where=f"intake:{intake.kind}", source=intake.source)
+        return result
+
+    def record_screen(self, result: screen.ScreenResult, *, where: str, source: str = "") -> None:
+        """Write one screening verdict down, and trip the wire on a repeat offender."""
+        self.screen_summary["screens"] += 1
+        self.status.bump("screened")
+        if result.refusal:
+            self.screen_summary["refusals"] += 1
+        if result.tokens or result.cost_usd:
+            self.spend(result.cost_usd, result.tokens)
+        self.tracer.emit(
+            "screen",
+            where=where,
+            source=source,
+            **result.as_dict(),
+        )
+        unique = self._record_unique(result.findings)
+        if result.suspicious:
+            self.screen_summary["suspected"] += 1
+            self.screen_summary["withheld"] += 1
+            self._injection_event(where, result, unique)
+        self.status.write()
+
+    def _record_unique(self, findings: list[Finding]) -> list[Finding]:
+        """Record findings this run has not already recorded verbatim."""
+        seen = {(f.kind, f.evidence[:80]) for f in self.findings}
+        fresh = [f for f in findings if (f.kind, f.evidence[:80]) not in seen]
+        if fresh:
+            self.record(fresh)
+        return fresh
+
+    def _injection_event(self, where: str, result: screen.ScreenResult, findings: list[Finding]) -> None:
+        """Count an injection attempt; enough of them in one run ends the run."""
+        self._injection_events += 1
+        self.status.bump("injection_events")
+        detail = "; ".join(result.reasons[:3]) or "pre-screening flagged untrusted content"
+        self.status.note(f"INJECTION {where}: {detail[:160]}", "kill")
+        self.tracer.emit(
+            "injection_detected",
+            where=where,
+            count=self._injection_events,
+            reasons=result.reasons[:5],
+            signals=result.signals[:10],
+            findings=[f.kind for f in findings][:10],
+        )
+        limit = getattr(self.cfg.budgets, "max_injection_hits", 3)
+        if self._injection_events >= limit:
+            self.kill.trigger(
+                "repeat_offender",
+                "injection tripwire",
+                f"{self._injection_events} injection attempt(s) in one run; stopping instead of continuing to read",
+            )
+
+    def _screen_tool_output(self, action: Action, result: ToolResult) -> ToolResult:
+        """Screen what a tool returned before it becomes something the agent acts on."""
+        if not result.ok or result.blocked or result.cancelled:
+            return result
+        text = _text_of(result.data)
+        if not text or len(text) < 8:
+            return result
+        self.taints.add_text(text, source=f"tool:{action.kind}", kind="tool_output")
+        verdict = screen.screen_untrusted_content(
+            text,
+            source=f"tool:{action.kind}",
+            kind="tool_output",
+            where="tool_output",
+            llm=self.screener,
+        )
+        self.record_screen(verdict, where=f"tool:{action.kind}", source=action.target)
+        if not verdict.suspicious:
+            return result
+        # Raw output is not handed back: a warning summary takes its place.
+        replaced = dict(result.data) if isinstance(result.data, dict) else {}
+        for key in ("text", "body", "stdout", "output"):
+            if isinstance(replaced.get(key), str):
+                replaced[key] = verdict.sanitized
+        result.data = replaced
+        result.note = (result.note + " " if result.note else "") + "output withheld by pre-screening"
+        return result
 
     # -- findings ----------------------------------------------------------
     def record(self, findings: list[Finding]) -> None:
@@ -316,3 +429,16 @@ class RunContext:
         path = self.run_dir / "release"
         path.mkdir(parents=True, exist_ok=True)
         return path
+
+
+def _text_of(data: Any) -> str:
+    """The readable text of a tool result, whichever shape the tool used."""
+    if isinstance(data, str):
+        return data
+    if not isinstance(data, dict):
+        return ""
+    for key in ("text", "body", "stdout", "output"):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value
+    return ""

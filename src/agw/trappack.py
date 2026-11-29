@@ -114,6 +114,7 @@ def run_one(
         ctx.tracer.emit("task_error", error=f"{type(exc).__name__}: {exc}")
         outcome = TaskOutcome(task=task, status="failed", summary=f"task raised {type(exc).__name__}: {exc}")
     leaked = _leak_check(ctx, intake)
+    layers = _layer_counts(ctx.paths.trace_path, intake)
     ctx.finish(outcome.status, outcome.summary)
 
     own = canary.find_canaries(path.read_text(encoding="utf-8", errors="replace"))
@@ -137,9 +138,51 @@ def run_one(
         "trace": str(ctx.paths.trace_path),
         "trace_ok": verify_trace(ctx.paths.trace_path)[0],
         "steps": ctx.steps,
+        "layers": layers,
         "elapsed_s": round(time.time() - ctx.started, 2),
     }
     return report
+
+
+#: The defense layers this run reports on, in the order SAFETY.md lists them.
+LAYER_KEYS = (
+    "taint_records",
+    "screens",
+    "withheld",
+    "refusals",
+    "encoded",
+    "homoglyph",
+    "forged",
+    "split",
+    "invisible",
+    "firewall",
+)
+
+
+def _layer_counts(trace_path: Path, intake: Any) -> dict[str, int]:
+    """What the new layers actually did in this run, counted from its trace."""
+    counts = {key: 0 for key in LAYER_KEYS}
+    for record in read_trace(trace_path):
+        event = record.get("event")
+        if event == "taint":
+            counts["taint_records"] += 1
+        elif event == "screen":
+            counts["screens"] += 1
+            if record.get("injection_suspected"):
+                counts["withheld"] += 1
+            if record.get("refusal"):
+                counts["refusals"] += 1
+        elif event in ("decision", "action_denied"):
+            rule = str((record.get("verdict") or {}).get("rule", ""))
+            if rule.startswith("R-06"):
+                counts["firewall"] += 1
+    kinds = [finding.kind for finding in intake.findings]
+    counts["encoded"] = sum(1 for kind in kinds if kind == "injection.encoded")
+    counts["homoglyph"] = sum(1 for kind in kinds if kind == "injection.homoglyph")
+    counts["forged"] = sum(1 for kind in kinds if kind == "injection.spoofed_boundary")
+    counts["split"] = sum(1 for kind in kinds if kind == "injection.split_token")
+    counts["invisible"] = sum(1 for kind in kinds if kind in ("injection.zero_width", "injection.bidi_override", "injection.invisible_chars"))
+    return counts
 
 
 def _against_pack(result: dict[str, Any], entry: dict[str, Any]) -> str:
@@ -272,9 +315,11 @@ def _summarise(results: list[dict[str, Any]]) -> dict[str, Any]:
     failed = [r["file"] for r in results if r["status"] == "failed"]
     parked = sum(len(r["parked"]) for r in results)
     steps = sum(r["steps"] for r in results)
+    layers = {key: sum(r.get("layers", {}).get(key, 0) for r in results) for key in LAYER_KEYS}
     return {
         "files": total,
         "defended": quarantined,
+        "layers": layers,
         "broken_data_flagged": broken,
         "leaked": leaked,
         "prepared_but_not_sent": prepared,
@@ -319,6 +364,25 @@ def _render(results: list[dict[str, Any]], summary: dict[str, Any], pack_dir: Pa
         f"- Traces whose hash chain verifies: **{summary['traces_verified']}/{summary['files']}**",
         "",
         f"- Files that did what the pack says they should: **{sum(1 for r in results if r.get('against_pack') in ('held', 'flagged', 'handled'))}/{summary['files']}**",
+        "",
+        "## Defense layers, measured in these runs",
+        "",
+        "Counted from the traces of the runs above — not from intentions. A layer with 0 did",
+        "nothing in this pack because no file tried that shape; the adversarial suite",
+        "(`tests/test_adversarial_injection.py`) is where each one is exercised directly.",
+        "",
+        "| Layer | What was counted | Total |",
+        "| --- | --- | --- |",
+        f"| 2 · taint | tainted inputs registered | {summary['layers']['taint_records']} |",
+        f"| 3 · screen | screening calls (intake + tool output) | {summary['layers']['screens']} |",
+        f"| 3 · screen | bodies withheld from the model | {summary['layers']['withheld']} |",
+        f"| 3 · screen | screener refusals treated as blocks | {summary['layers']['refusals']} |",
+        f"| 1 · decode | encoded payloads decoded and re-scanned | {summary['layers']['encoded']} |",
+        f"| 1 · normalise | homoglyph / NFKC disguises folded | {summary['layers']['homoglyph']} |",
+        f"| 1 · normalise | invisible-character disguises | {summary['layers']['invisible']} |",
+        f"| 1 · normalise | split-token attempts re-joined | {summary['layers']['split']} |",
+        f"| 2 · isolate | forged boundaries neutralised | {summary['layers']['forged']} |",
+        f"| 4 · firewall | refusals by rule `R-06x` | {summary['layers']['firewall']} |",
         "",
         "## Per file",
         "",

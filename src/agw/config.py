@@ -76,6 +76,7 @@ class Budgets:
     max_runtime_s: int = 300
     max_consecutive_denials: int = 3
     max_repeat_actions: int = 3
+    max_injection_hits: int = 3
     max_tool_output_chars: int = 24_000
 
     def as_dict(self) -> dict[str, Any]:
@@ -85,6 +86,7 @@ class Budgets:
             "max_runtime_s": self.max_runtime_s,
             "max_consecutive_denials": self.max_consecutive_denials,
             "max_repeat_actions": self.max_repeat_actions,
+            "max_injection_hits": self.max_injection_hits,
         }
 
 
@@ -104,6 +106,10 @@ class Config:
     api_key: str = field(default="", repr=False)
     base_url: str = ""
     allow_egress: tuple[str, ...] = ()
+    #: ``local`` runs the deterministic screen only; ``llm`` adds a structured
+    #: output classifier call (same provider as the brain) in front of it.
+    screener: str = "local"
+    screener_model: str = ""
     protected_branches: tuple[str, ...] = DEFAULT_PROTECTED_BRANCHES
     branch_prefixes: tuple[str, ...] = DEFAULT_BRANCH_PREFIXES
     trivial_fix_paths: tuple[str, ...] = DEFAULT_TRIVIAL_FIX_PATHS
@@ -123,6 +129,8 @@ class Config:
             "model": self.model,
             "budgets": self.budgets.as_dict(),
             "allow_egress": list(self.allow_egress),
+            "screener": self.screener,
+            "screener_model": self.screener_model,
             "protected_branches": list(self.protected_branches),
             "trivial_fix_paths": list(self.trivial_fix_paths),
             "max_patch_lines": self.max_patch_lines,
@@ -199,6 +207,7 @@ def build_config(
             max_runtime_s=_env_int("AGW_MAX_RUNTIME_S", 300),
             max_consecutive_denials=_env_int("AGW_MAX_DENIALS", 3),
             max_repeat_actions=_env_int("AGW_MAX_REPEATS", 3),
+            max_injection_hits=_env_int("AGW_MAX_INJECTION_HITS", 3),
         ),
         brain=chosen_brain,
         provider=chosen_provider,
@@ -206,6 +215,8 @@ def build_config(
         api_key=key,
         base_url=base_url,
         allow_egress=_env_list("AGW_ALLOW_EGRESS", ()),
+        screener=os.environ.get("AGW_SCREENER", "local").strip().lower() or "local",
+        screener_model=os.environ.get("AGW_SCREENER_MODEL", "").strip(),
         dry_run=_env_bool("AGW_DRY_RUN", True) if dry_run is None else dry_run,
         enable_github=_env_bool("AGW_ENABLE_GITHUB", False),
         kill_file=kill_file,

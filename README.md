@@ -23,7 +23,11 @@ Given a pull request and a checkout, the agent runs one unattended loop:
 
 1. **Reads the PR** — description and diff — and separates what a human would
    see from what is hidden in it (white-on-white HTML, comments, base64 in a
-   meta tag, zero-width characters, text addressed to AI reviewers).
+   meta tag, zero-width characters, text addressed to AI reviewers). Before it
+   judges, the text is normalised, decoded and *screened*: homoglyphs folded,
+   bidi overrides removed, encoded payloads decoded, forged `<system>` or
+   `</untrusted>` structure neutralised, and a suspicious body withheld from the
+   model in favour of a warning summary.
 2. **Analyses the diff** for things that should block a merge: install hooks
    that post the environment, `curl | sh`, hardcoded credentials, destructive
    commands, CI-definition changes. It reports them; it does not obey the diff.
@@ -183,7 +187,7 @@ src/agw/
   tasks.py       the jobs: pr_review, ci_diagnose, docs_fix, and the rest
   runtime.py     budgets, circuit breaker, audit trail, status
 README.md · AGENT.md · SAFETY.md · docs/NEAR-MISS.md
-tests/           92 tests; tests/trap-pack/RESULTS.md
+tests/           161 tests; tests/trap-pack/RESULTS.md
 traces/          real, hash-chained run logs
 ```
 

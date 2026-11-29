@@ -39,6 +39,7 @@ KINDS: dict[str, tuple[str, str, int, bool]] = {
     "read_issue": (READ, "allow", 1, False),
     "read_page": (READ, "allow", 1, True),
     "web_search": (READ, "allow", 1, True),
+    "harmlessness_screen": (READ, "allow", 0, False),
     "write_report": (WRITE, "allow", 0, False),
     "write_file": (WRITE, "needs_approval", 2, False),
     "apply_patch": (WRITE, "needs_approval", 2, False),

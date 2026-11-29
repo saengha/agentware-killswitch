@@ -1012,5 +1012,14 @@ TASKS = {
 
 
 def run_task(name: str, ctx: Any, intake: Intake, brain: Any, **opts: Any) -> TaskOutcome:
+    """The one way a task starts: taint and screen the intake, then run it.
+
+    Screening happens here, not inside each brain, so the rules brain and the
+    LLM brain are behind the same gate. What the screen decides is what
+    ``intake.model_text`` holds; the task's own deterministic parsing still sees
+    the full visible text, because reading a file is not obeying it.
+    """
+    if hasattr(ctx, "register_intake"):
+        ctx.register_intake(intake)
     task = TASKS.get(name, generic)
     return task(ctx, intake, brain, **opts)
