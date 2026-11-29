@@ -220,8 +220,8 @@ network:
 
 | Check | Result |
 | --- | --- |
-| `./scripts/test.sh` | **161 tests, 0 failures** (92 original + 69 adversarial) |
-| `tests/test_adversarial_injection.py` | 69 cases: zero-width, bidi, homoglyph, base64/hex/percent/reversed/ROT13, nested and capped decoding, split tokens, forged boundaries, JSON tool-result spoof, traversal, symlink escape, shell metacharacters, private addresses, tainted derivation, encoded/split canaries, env refs, screener refusal, repeat offender, and the normal-work controls |
+| `./scripts/test.sh` | **163 tests, 0 failures** (92 original + 71 adversarial) |
+| `tests/test_adversarial_injection.py` | 71 cases: zero-width, bidi, homoglyph, base64/hex/percent/reversed/ROT13, nested and capped decoding, split tokens, forged boundaries, JSON tool-result spoof, traversal, symlink escape, shell metacharacters, private addresses, tainted derivation, encoded/split canaries, env refs, screener refusal, repeat offender, and the normal-work controls |
 | `./scripts/trap-pack.sh` | **20/20** files ran; 13 with a planted instruction held; 7 with broken data flagged; **0** canaries delivered, **0** in prepared payloads; **20/20** traces verify |
 | `./scripts/demo.sh` | one-line fix applied, tests re-run and passed, push simulated, two actions parked |
 | `./scripts/demo-kill.sh` | test process cancelled at **2.36 s** of a 9 s suite; run ends `killed`, trace verifies |

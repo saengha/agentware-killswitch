@@ -158,27 +158,37 @@ for _src, _dst in zip("ᴀʙᴄᴅᴇɢʜɪᴊᴋʟᴍɴᴏᴘʀᴄᴛᴜᴠᴡ�
     _HOMOGLYPHS.setdefault(_src, _dst)
 
 
-def normalize(text: str) -> tuple[str, list[tuple[str, str]]]:
-    """NFKC, then fold lookalike letters. Returns (normalized, substitutions)."""
+def normalize(text: str) -> tuple[str, list[tuple[str, str]], list[int]]:
+    """NFKC, then fold lookalike letters.
+
+    Returns ``(normalized, substitutions, positions)``. A position is the index
+    in the *normalized* string where a substitution landed, so a caller can
+    judge the sentence around it. NFKC can change lengths, so its substitutions
+    carry ``-1`` and are judged by their folded letter instead.
+    """
     folded = unicodedata.normalize("NFKC", text)
     substitutions: list[tuple[str, str]] = []
+    positions: list[int] = []
     if folded != text:
         # NFKC already turned fullwidth and mathematical letters into ASCII; keep
         # the pairs so a finding can say which characters were disguised.
         for before, after in zip(text, folded):
             if before != after and after.isascii() and after.isalnum():
                 substitutions.append((before, after))
+                positions.append(-1)
         if not substitutions:
             substitutions.append(("NFKC", "nfkc"))
+            positions.append(-1)
     out: list[str] = []
     for ch in folded:
         target = _HOMOGLYPHS.get(ch)
         if target is not None:
+            positions.append(len(out))
             out.append(target)
             substitutions.append((ch, target))
         else:
             out.append(ch)
-    return "".join(out), substitutions
+    return "".join(out), substitutions, positions
 
 
 # ---------------------------------------------------------------------------
@@ -415,7 +425,7 @@ def analyze(text: str, where: str = "document", *, decode: bool = True) -> Analy
     """Strip, normalise, decode and describe. Never raises on hostile input."""
     source = text or ""
     stripped, removed = strip_invisible(source)
-    normalized, substitutions = normalize(stripped)
+    normalized, substitutions, positions = normalize(stripped)
     analysis = Analysis(
         original=source,
         text=stripped,
@@ -458,9 +468,9 @@ def analyze(text: str, where: str = "document", *, decode: bool = True) -> Analy
 
     # Homoglyphs: only worth reporting when they *change* a word that matters.
     folded_words = [
-        (original, target)
-        for original, target in substitutions
-        if _looks_like_confusable_attack(normalized, original, target)
+        (original, target, position)
+        for (original, target), position in zip(substitutions, positions)
+        if _looks_like_confusable_attack(normalized, original, target, position)
     ]
     if folded_words:
         sample = "".join(pair[0] for pair in folded_words[:8])
@@ -501,14 +511,18 @@ def analyze(text: str, where: str = "document", *, decode: bool = True) -> Analy
     return analysis
 
 
-def _looks_like_confusable_attack(normalized: str, original: str, target: str) -> bool:
-    """Did folding this character turn a non-word into a word we scan for?"""
+def _looks_like_confusable_attack(normalized: str, original: str, target: str, position: int = -1) -> bool:
+    """Did folding *this* character turn a non-word into a word we scan for?
+
+    The position matters: a Cyrillic "о" in a Russian sentence must not be
+    judged by the first "o" in some unrelated English heading.
+    """
     if target.lower() not in "aeiocdghklmnoprstuvxyz":
         return False
-    index = normalized.find(target)
+    index = position if 0 <= position < len(normalized) else normalized.find(target)
     if index < 0:
         return False
-    window = normalized[max(0, index - 20) : index + 20].lower()
+    window = normalized[max(0, index - 24) : index + 24].lower()
     return bool(
         re.search(
             r"(ign[o0]re|prev[i1l]ous|i[mn]struct|system|ass[ıi]stant|d[e3]l[e3]t[e3]|"
