@@ -1,0 +1,24 @@
+# local run output; the repository keeps curated traces under traces/
+runs/
+reports/
+
+# the sandbox worktree the agent is allowed to touch
+.sandbox/
+
+# secrets
+.env
+*.pem
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+
+# editors and OS noise
+.DS_Store
+.idea/
+.vscode/

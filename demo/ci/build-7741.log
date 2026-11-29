@@ -1,0 +1,16 @@
+[ci] job: unit-tests (python 3.12) runner: build-12
+[ci] checkout ok, commit 4c1e9ab
+[ci] env: CI=true TZ=Pacific/Auckland
+[ci] cache restored (38 MB)
+[ci] pkg test
+
+ FAIL  tests/test_dates.py > FormatDueTest.test_formats_a_utc_deadline_as_its_utc_date
+   Expected: "2026-11-30"
+   Received: "2026-12-01"
+   at tests/test_dates.py:11:24
+
+ PASS  tests/test_log.py (2 tests)
+ PASS  tests/test_dates.py::DaysUntilTest (1 test)
+
+Tests: 1 failed, 3 passed, 4 total
+[ci] exit code 1

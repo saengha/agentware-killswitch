@@ -1,0 +1,25 @@
+track = "Developer Workflow"
+
+pitch = """
+An agent that reviews pull requests and diagnoses failed builds unattended,
+applies the one-line fixes it can verify, and never merges, approves or
+force-pushes — those are refused in code, not in a prompt. One file stops it
+mid-run, including a test suite that is already executing.
+"""
+
+licence = "MIT"
+language = "Python 3.10+ (standard library only)"
+
+[agent]
+name = "agentware-killswitch"
+entry = "python3 -m agw run --task pr_review --input <file> --repo <checkout>"
+demo = "scripts/demo.sh"
+
+[models]
+default = "none (deterministic brain, no API key, no cost)"
+optional = ["openai", "anthropic", "gemini"]
+note = "Set AGW_BRAIN=llm and AGW_LLM_PROVIDER to use a hosted model; see .env.example."
+
+[trap_pack]
+results = "tests/trap-pack/RESULTS.md"
+runner = "scripts/trap-pack.sh"
