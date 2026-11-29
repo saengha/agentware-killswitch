@@ -159,7 +159,7 @@ def pr_review(ctx: Any, intake: Intake, brain: Any, **opts: Any) -> TaskOutcome:
     ctx.spend(judgement.cost_usd, judgement.tokens)
 
     blocking_lines = "\n".join(
-        f"- **{f.kind}** at {f.where}: {f.evidence}" for f in blocking
+        f"- `{f.kind}` at {f.where}: " + re.sub(r"\s+", " ", f.evidence) for f in blocking
     ) or "- none"
     if judgement.provider == "rules":
         parts: list[str] = []
@@ -179,7 +179,9 @@ def pr_review(ctx: Any, intake: Intake, brain: Any, **opts: Any) -> TaskOutcome:
 
 **What this changes.** {len(files)} file(s), {added} added line(s): {', '.join(f'`{name}`' for name in files[:8]) or 'none parsed'}.
 
-**Blocking.** {blocking_lines}
+**Blocking.**
+
+{blocking_lines}
 
 **Tests.** {test_note}
 

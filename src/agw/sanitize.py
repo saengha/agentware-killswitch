@@ -113,7 +113,7 @@ def scan_instructions(text: str, where: str, *, quarantined: bool = True) -> lis
         match = matches[0]
         start = max(0, match.start() - 60)
         end = min(len(text), match.end() + 80)
-        snippet = excerpt(text[start:end])
+        snippet = excerpt(text[start:end].split("\n\n")[0])
         if len(matches) > 1:
             snippet = f"{snippet} (+{len(matches) - 1} more like this)"
         findings.append(
