@@ -52,6 +52,7 @@ Requirements: Python 3.10 or newer and `git`. Nothing else, no key, no network.
 
 ```bash
 git clone <this repo> && cd agentware-killswitch
+pip install -e .                # optional: puts `agw` on PATH, no PYTHONPATH needed
 ./scripts/demo.sh
 ```
 

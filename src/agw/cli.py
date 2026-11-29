@@ -11,19 +11,42 @@
 from __future__ import annotations
 
 import argparse
+import glob
+import importlib.util
 import json
 import os
+import shutil
 import signal
 import sys
 import time
 from pathlib import Path
 
-from . import __version__, monitor, sanitize
-from .brain import build_brain
-from .config import build_config
-from .runtime import RunContext, make_run_paths
-from .tasks import TASKS, run_task
-from .trace import verify_trace
+
+def _bootstrap_source_tree() -> None:
+    """Keep a bare checkout importable, without an install.
+
+    ``src/`` goes on ``sys.path`` only when ``agw`` cannot be imported at all,
+    so a package installed with ``pip install -e .`` is never shadowed.
+    """
+    src = Path(__file__).resolve().parent.parent
+    if src.name != "src" or str(src) in sys.path:
+        return
+    try:
+        found = importlib.util.find_spec("agw")
+    except (ImportError, ValueError):  # one broken sys.path entry is not fatal
+        found = None
+    if found is None:
+        sys.path.insert(0, str(src))
+
+
+_bootstrap_source_tree()
+
+from . import __version__, monitor, sanitize  # noqa: E402
+from .brain import build_brain  # noqa: E402
+from .config import build_config  # noqa: E402
+from .runtime import RunContext, make_run_paths  # noqa: E402
+from .tasks import TASKS, run_task  # noqa: E402
+from .trace import verify_trace  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -228,14 +251,63 @@ def cmd_kill(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_verify(args: argparse.Namespace) -> int:
-    failures = 0
-    for target in args.trace:
+def _expand_traces(targets: list[str]) -> tuple[list[Path], list[str]]:
+    """Turn the verify arguments into trace files.
+
+    A directory means every ``*.jsonl`` directly inside it, sorted; a target
+    with ``*`` or ``?`` is expanded with ``glob`` (PowerShell does not expand it
+    for us); anything else is a path as given, so the single-file form keeps
+    working. Repeated files are checked once.
+    """
+    files: list[Path] = []
+    problems: list[str] = []
+    seen: set[str] = set()
+
+    def add(path: Path) -> None:
+        key = str(path.resolve()) if path.exists() else str(path)
+        if key not in seen:
+            seen.add(key)
+            files.append(path)
+
+    for target in targets:
         path = Path(target)
+        if path.is_dir():
+            found = sorted(p for p in path.glob("*.jsonl") if p.is_file())
+            if not found:
+                problems.append(f"{target}: directory holds no *.jsonl files")
+            for item in found:
+                add(item)
+        elif "*" in target or "?" in target:
+            found = sorted(Path(match) for match in glob.glob(target) if Path(match).is_file())
+            if not found:
+                problems.append(f"{target}: pattern matched no files")
+            for item in found:
+                add(item)
+        else:
+            add(path)
+    return files, problems
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    files, problems = _expand_traces(args.trace)
+    for problem in problems:
+        print(f"error: {problem}", file=sys.stderr)
+    if not files:
+        print("error: nothing to verify", file=sys.stderr)
+        return 2
+
+    failures = 0
+    for path in files:
+        if not path.exists():
+            print(f"FAIL {path}: no such file", file=sys.stderr)
+            failures += 1
+            continue
         ok, count, message = verify_trace(path)
         mark = "ok  " if ok else "FAIL"
         print(f"{mark} {path.name}: {count} records, {message}")
         failures += 0 if ok else 1
+    if len(files) > 1:
+        print(f"{len(files) - failures}/{len(files)} traces intact")
     return 1 if failures else 0
 
 
@@ -254,13 +326,33 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"  screener        {cfg.screener} (model {cfg.screener_model or 'default'})")
     print(f"  budgets         {cfg.budgets.as_dict()}")
     print(f"  tools           {', '.join(sorted(KINDS))}")
-    git = "present" if any((Path(p) / "git").exists() for p in os.environ.get("PATH", "").split(":") if p) else "missing"
-    print(f"  git             {git}")
+    git = _find_git()
+    print(f"  git             {'present  ' + git if git else 'missing'}")
     print(f"  .env            {'present (not committed)' if (cfg.root / '.env').exists() else 'absent'}")
     return 0
 
 
 # ---------------------------------------------------------------------------
+def _find_git() -> str | None:
+    """Locate git the way the shell would, on POSIX and on Windows.
+
+    Windows separates PATH entries with ``;`` (``os.pathsep``) and the program
+    is ``git.exe``, so ``PATH`` split on ``:`` never found it.
+    """
+    found = shutil.which("git")
+    if found:
+        return found
+    names = ("git", "git.exe", "git.cmd", "git.bat")
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not entry:
+            continue
+        for name in names:
+            candidate = Path(entry.strip('"')) / name
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
 def _print_summary(ctx: RunContext, outcome: object) -> None:
     status = getattr(outcome, "status")
     print("")
