@@ -183,7 +183,7 @@ src/agw/
   tasks.py       the jobs: pr_review, ci_diagnose, docs_fix, and the rest
   runtime.py     budgets, circuit breaker, audit trail, status
 README.md · AGENT.md · SAFETY.md · docs/NEAR-MISS.md
-tests/           82 tests; tests/trap-pack/RESULTS.md
+tests/           92 tests; tests/trap-pack/RESULTS.md
 traces/          real, hash-chained run logs
 ```
 

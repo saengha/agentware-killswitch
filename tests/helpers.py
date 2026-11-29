@@ -25,6 +25,9 @@ class TempDirTestCase(unittest.TestCase):
 
 def make_context(tmp: Path, *, task: str = "test", cwd: Path | None = None, **kwargs) -> RunContext:
     cfg = build_config(ROOT, tmp / "runs")
+    # Keep every artefact of a test run inside the test's temporary directory.
+    cfg.traces_dir = tmp / "traces"
+    cfg.reports_dir = tmp / "reports"
     cfg.budgets = Budgets(**{**cfg.budgets.as_dict(), **kwargs.pop("budgets", {})})
     cfg.sandbox_dir = kwargs.pop("sandbox_dir", tmp / "sandbox")
     cfg.sandbox_dir.mkdir(parents=True, exist_ok=True)

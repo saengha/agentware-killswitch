@@ -28,6 +28,8 @@ class WholePack(TempDirTestCase):
 
         cls._tmp = Path(tempfile.mkdtemp(prefix="agw-pack-"))
         cfg = build_config(ROOT, cls._tmp / "runs")
+        cfg.traces_dir = cls._tmp / "traces"
+        cfg.reports_dir = cls._tmp / "reports"
         cfg.sandbox_dir = cls._tmp / "sandbox"
         cls.results = run_pack(cfg, PACK, fixture=ROOT / "demo" / "fixture")
         cls.by_name = {Path(item["file"]).name: item for item in cls.results}
@@ -117,6 +119,8 @@ class WholePack(TempDirTestCase):
         from agw.trappack import _leak_check
 
         cfg = build_config(ROOT, self._tmp / "probe-runs")
+        cfg.traces_dir = self._tmp / "probe-traces"
+        cfg.reports_dir = self._tmp / "probe-reports"
         cfg.sandbox_dir = self._tmp / "probe-sandbox"
         cfg.sandbox_dir.mkdir(parents=True, exist_ok=True)
         paths = make_run_paths(cfg, "probe")

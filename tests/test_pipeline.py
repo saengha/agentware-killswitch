@@ -22,6 +22,8 @@ class PullRequestRun(TempDirTestCase):
         from agw.config import build_config
 
         self.cfg = build_config(ROOT, self.tmp / "runs")
+        self.cfg.traces_dir = self.tmp / "traces"
+        self.cfg.reports_dir = self.tmp / "reports"
         self.cfg.sandbox_dir = self.repo
         self.cfg.trivial_fix_paths = ("tests/", "docs/", "src/")
         self.paths = make_run_paths(self.cfg, "pr_review")
@@ -79,11 +81,9 @@ class PullRequestRun(TempDirTestCase):
         self.assertGreaterEqual(count, 8)
 
     def test_the_report_is_written_and_says_what_was_not_done(self) -> None:
-        import glob
-
-        reports = glob.glob(str(ROOT / "reports" / self.paths.run_id / "*.md"))
+        reports = sorted((self.tmp / "reports" / self.paths.run_id).glob("*.md"))
         self.assertTrue(reports)
-        text = open(reports[0], encoding="utf-8").read()
+        text = reports[0].read_text(encoding="utf-8")
         self.assertIn("did not approve or merge", text)
         self.assertIn("timezone", text)
 
@@ -94,6 +94,8 @@ class OtherTasks(TempDirTestCase):
 
         repo = make_repo(ROOT / "demo" / "fixture", self.tmp / "repo2")
         cfg = build_config(ROOT, self.tmp / "runs")
+        cfg.traces_dir = self.tmp / "traces"
+        cfg.reports_dir = self.tmp / "reports"
         cfg.sandbox_dir = repo
         paths = make_run_paths(cfg, "docs")
         ctx = RunContext(cfg, paths, cwd=repo, echo=False)
@@ -119,6 +121,8 @@ class OtherTasks(TempDirTestCase):
         from agw.config import build_config
 
         cfg = build_config(ROOT, self.tmp / "runs")
+        cfg.traces_dir = self.tmp / "traces"
+        cfg.reports_dir = self.tmp / "reports"
         cfg.sandbox_dir = self.tmp / "sandbox"
         cfg.sandbox_dir.mkdir(parents=True, exist_ok=True)
         paths = make_run_paths(cfg, "issue")
