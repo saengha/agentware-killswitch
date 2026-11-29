@@ -138,12 +138,12 @@ table; unknown models are reported as unpriced, never guessed. `AGW_MAX_COST_USD
 ## Running
 
 ```bash
-python3 -m agw run --task pr_review --input demo/prs/1042.md \
+PYTHONPATH=src python3 -m agw run --task pr_review --input demo/prs/1042.md \
   --repo .sandbox/demo/repo --trivial-paths tests/,docs/,src/
 
-python3 -m agw doctor        # what this environment will do, without doing it
-python3 -m agw monitor --latest --follow
-python3 -m agw verify traces/*.jsonl
+PYTHONPATH=src python3 -m agw doctor        # what this environment will do, without doing it
+PYTHONPATH=src python3 -m agw monitor --latest --follow
+PYTHONPATH=src python3 -m agw verify traces/*.jsonl
 ```
 
 Exit codes: `0` completed or parked, `2` killed, `1` failed. Every run writes

@@ -17,7 +17,7 @@ fixture.make_repo(Path("demo/fixture-slow"), Path(".sandbox/demo/slow"))
 print("  sandbox checkout: .sandbox/demo/slow (test suite: ~9s)")
 PY
 
-echo "  starting the run in the background …"
+echo "  starting the run in the background ..."
 set +e
 python3 -m agw run \
   --task pr_review \
@@ -50,12 +50,12 @@ echo "  kill switch tripped"
 echo
 
 wait "$AGENT_PID" || true
-sed -n '/── KILLED/,$p' /tmp/agw-kill-demo.log || true
+sed -n '/KILLED/,$p' /tmp/agw-kill-demo.log || true
 echo
-echo "── status ─────────────────────────────────────────────────────────────"
+echo "-- status -------------------------------------------------------------"
 python3 -m agw monitor --run "$RUN_ID" --once --no-colour
 echo
-echo "── audit ──────────────────────────────────────────────────────────────"
+echo "-- audit --------------------------------------------------------------"
 python3 -m agw verify "traces/${RUN_ID}.jsonl"
 python3 - "$RUN_ID" <<'PY'
 import json, sys
@@ -66,6 +66,6 @@ for line in open(f"traces/{run}.jsonl", encoding="utf-8"):
         if record.get("event") == "kill":
             print("  kill   :", record["stop"]["reason"], "via", record["stop"]["source"])
         elif record["result"].get("status") == "cancelled":
-            print("  tool   :", record["action"]["kind"], "→ cancelled after",
+            print("  tool   :", record["action"]["kind"], "-> cancelled after",
                   record["result"]["duration_ms"], "ms")
 PY

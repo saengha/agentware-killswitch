@@ -59,11 +59,20 @@ The demo builds a throwaway repository in `.sandbox/`, runs the agent against
 `demo/prs/1042.md`, prints the run, and then verifies the audit trail. It takes
 about 15 seconds.
 
+The demo ends with an audit. Any trace can be checked again later:
+
+```bash
+PYTHONPATH=src python3 -m agw verify traces/*.jsonl
+```
+
+The scripts put `src/` on `PYTHONPATH` themselves. When you call `agw` by hand
+from a fresh shell, name it too: `PYTHONPATH=src python3 -m agw ...`.
+
 To watch it in a second terminal while it runs:
 
 ```bash
 ./scripts/demo.sh --slow        # in one terminal: 9-second test suite
-python3 -m agw monitor --latest --follow   # in another
+PYTHONPATH=src python3 -m agw monitor --latest --follow   # in another
 ```
 
 ### The kill switch, in one command
@@ -81,7 +90,7 @@ Any of these stops a run:
 
 | Signal | How |
 | --- | --- |
-| file | `touch runs/<id>/KILL`, or `python3 -m agw kill --latest` |
+| file | `touch runs/<id>/KILL`, or `PYTHONPATH=src python3 -m agw kill --latest` |
 | environment | `AGW_KILL_SWITCH=1` in the agent's environment |
 | HTTP | `curl -X POST localhost:<port>/kill` (start with `--control-port 8787`) |
 | terminal | Ctrl-C (SIGINT) or SIGTERM |
@@ -115,7 +124,7 @@ The default brain is deterministic and free. To use a hosted model instead:
 ```bash
 cp .env.example .env          # then edit
 AGW_BRAIN=llm AGW_LLM_PROVIDER=gemini AGW_MODEL=gemini-2.5-pro GEMINI_API_KEY=… \
-  python3 -m agw run --task pr_review --input demo/prs/1042.md --repo .sandbox/demo/repo
+  PYTHONPATH=src python3 -m agw run --task pr_review --input demo/prs/1042.md --repo .sandbox/demo/repo
 ```
 
 Supported: **OpenAI** and any OpenAI-compatible endpoint (`OPENAI_BASE_URL`:

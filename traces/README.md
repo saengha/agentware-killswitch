@@ -12,7 +12,7 @@ Each record has `seq`, `ts`, `run_id`, `event`, its payload, `prev` (the hash of
 the record before it) and `hash`. Editing or removing a line breaks the chain:
 
 ```
-python3 -m agw verify traces/<file>.jsonl
+PYTHONPATH=src python3 -m agw verify traces/<file>.jsonl
 ```
 
 Event kinds you will see: `run_start`, `finding`, `decision` (the action and

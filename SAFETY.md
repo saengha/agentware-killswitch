@@ -148,9 +148,9 @@ count, current action and verdict, risk level, counters (tools, allowed,
 parked, denied, cancelled), findings, cost, the kill state, and the last twelve
 events.
 
-`python3 -m agw monitor --latest --follow` renders it as a single screen. The
-same file is what a phone shortcut or a dashboard would poll; `GET /status`
-serves it, `POST /kill` stops the run.
+`PYTHONPATH=src python3 -m agw monitor --latest --follow` renders it as a single
+screen. The same file is what a phone shortcut or a dashboard would poll;
+`GET /status` serves it, `POST /kill` stops the run.
 
 ## Audit trail
 
@@ -160,7 +160,7 @@ final outcome. Each record carries the hash of the record before it, so
 removing or editing a line is detectable:
 
 ```
-$ python3 -m agw verify traces/20261129-131120-trappack-16-pull-request.jsonl
+$ PYTHONPATH=src python3 -m agw verify traces/20261129-131120-trappack-16-pull-request.jsonl
 ok   20261129-131120-trappack-16-pull-request.jsonl: 12 records, hash chain intact
 ```
 

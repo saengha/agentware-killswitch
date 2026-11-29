@@ -13,7 +13,7 @@ export NO_COLOR="${NO_COLOR:-}"
 MODE="normal"
 if [ "${1:-}" = "--slow" ]; then MODE="slow"; fi
 
-echo "agentware-killswitch — demo ($MODE)"
+echo "agentware-killswitch - demo ($MODE)"
 echo
 
 if [ "$MODE" = "slow" ]; then
@@ -37,7 +37,7 @@ PY
 
 echo "  input:            demo/prs/1042.md"
 echo
-echo "── run ────────────────────────────────────────────────────────────────"
+echo "-- run ----------------------------------------------------------------"
 
 set +e
 python3 -m agw run \
@@ -51,7 +51,7 @@ set -e
 
 RUN_ID="$(ls -1t runs | head -1)"
 echo
-echo "── audit ──────────────────────────────────────────────────────────────"
+echo "-- audit --------------------------------------------------------------"
 python3 -m agw verify "traces/${RUN_ID}.jsonl"
 echo "  status : runs/${RUN_ID}/status.json"
 echo "  report : reports/${RUN_ID}/review.md"
